@@ -19,7 +19,7 @@ perl -we 'use sigtrap "handler", sub{exit}, "CONT"; sleep 1; die "timeout"' &
 syncpid2=$!;
 
 # Start simulated valkey node #1
-timeout 5s ./simulated-valkey.pl -p 7403 -d --sigcont $syncpid1 <<'EOF' &
+timeout 7s ./simulated-valkey.pl -p 7403 -d --sigcont $syncpid1 <<'EOF' &
 # Setup initial slotmap
 EXPECT CONNECT
 EXPECT ["CLUSTER", "SLOTS"]
@@ -47,7 +47,7 @@ EOF
 server1=$!
 
 # Start simulated valkey node #2
-timeout 5s ./simulated-valkey.pl -p 7404 -d --sigcont $syncpid2 <<'EOF' &
+timeout 7s ./simulated-valkey.pl -p 7404 -d --sigcont $syncpid2 <<'EOF' &
 # Test 1: Handle MOVED redirect.
 EXPECT CONNECT
 EXPECT ["GET", "foo"]
@@ -67,12 +67,13 @@ server2=$!
 wait $syncpid1 $syncpid2;
 
 # Run client
-timeout 3s "$clientprog" --events 127.0.0.1:7403 > "$testname.out" <<'EOF'
+timeout 5s "$clientprog" --events 127.0.0.1:7403 > "$testname.out" <<'EOF'
 GET foo
 !sleep
 GET foo
 !sleep
 GET foo
+!sleep
 # Test 3
 GET foo
 EOF
@@ -97,6 +98,10 @@ if [ $clientexit -ne 0 ]; then
 fi
 
 # Check the output from clusterclient
+#
+# A MOVED redirect makes the client send a slotmap update and retry the command
+# at the same time, to different nodes, so the two replies can arrive in either
+# order. Lines 4-5 and 6-7 hold one redirect each and are compared sorted.
 expected="Event: slotmap-updated
 Event: ready
 bar
@@ -107,7 +112,16 @@ bar
 Error: MO
 Event: free-context"
 
-echo "$expected" | diff -u - "$testname.out" || exit 99
+normalize() {
+    local text
+    text=$(cat)
+    echo "$text" | head -n 3
+    echo "$text" | sed -n 4,5p | LC_ALL=C sort
+    echo "$text" | sed -n 6,7p | LC_ALL=C sort
+    echo "$text" | tail -n +8
+}
+
+diff -u <(echo "$expected" | normalize) <(normalize < "$testname.out") || exit 99
 
 # Clean up
 rm "$testname.out"

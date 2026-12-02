@@ -319,6 +319,10 @@ static int valkeyContextWaitReady(valkeyContext *c, long msec) {
         }
     }
 
+    /* Only revents is printed: reading SO_ERROR here would clear the pending error. */
+    fflush(stdout); /* DBG: keep test output and debug lines in order */
+    fprintf(stderr, "DBG WaitReady: poll revents=0x%x\n", wfd.revents);
+
     if (valkeyCheckConnectDone(c, &res) != VALKEY_OK || res == 0) {
         valkeyCheckSocketError(c);
         return VALKEY_ERR;
@@ -328,7 +332,27 @@ static int valkeyContextWaitReady(valkeyContext *c, long msec) {
 }
 
 int valkeyCheckConnectDone(valkeyContext *c, int *completed) {
+    /* A failed connect leaves its error in SO_ERROR. Read it before calling
+     * connect() again: macOS returns EISCONN for a refused connection. */
+    int pending = 0;
+    socklen_t pendinglen = sizeof(pending);
+    if (getsockopt(c->fd, SOL_SOCKET, SO_ERROR, &pending, &pendinglen) == 0 &&
+        pending != 0) {
+        fflush(stdout); /* DBG: keep test output and debug lines in order */
+        fprintf(stderr, "DBG CheckConnectDone: pending SO_ERROR=%d (%s)\n", pending,
+                strerror(pending));
+        errno = pending;
+        return VALKEY_ERR;
+    }
+
     int rc = connect(c->fd, (const struct sockaddr *)c->saddr, c->addrlen);
+    {
+        int dbg_errno = errno;
+        fflush(stdout); /* DBG: keep test output and debug lines in order */
+        fprintf(stderr, "DBG CheckConnectDone: connect rc=%d errno=%d (%s)\n", rc,
+                rc ? dbg_errno : 0, rc ? strerror(dbg_errno) : "-");
+        errno = dbg_errno;
+    }
     if (rc == 0)
         goto connected;
     int error = errno;
@@ -337,6 +361,13 @@ int valkeyCheckConnectDone(valkeyContext *c, int *completed) {
         int fail, so_error;
         socklen_t optlen = sizeof(so_error);
         fail = getsockopt(c->fd, SOL_SOCKET, SO_ERROR, &so_error, &optlen);
+        {
+            int dbg_errno = errno;
+            fflush(stdout); /* DBG: keep test output and debug lines in order */
+            fprintf(stderr, "DBG CheckConnectDone: getsockopt(SO_ERROR) fail=%d so_error=%d (%s)\n",
+                    fail, so_error, so_error ? strerror(so_error) : "-");
+            errno = dbg_errno;
+        }
         if (fail == 0) {
             if (so_error == 0) {
                 /* Socket is connected! */
@@ -346,6 +377,13 @@ int valkeyCheckConnectDone(valkeyContext *c, int *completed) {
             errno = so_error;
             error = so_error;
         }
+    }
+    {
+        int dbg_errno = errno;
+        fflush(stdout); /* DBG: keep test output and debug lines in order */
+        fprintf(stderr, "DBG CheckConnectDone: switch on error=%d (%s)\n", error,
+                strerror(error));
+        errno = dbg_errno;
     }
     switch (error) {
     case EISCONN:
@@ -552,6 +590,14 @@ int valkeyContextConnectTcp(valkeyContext *c, const valkeyOptions *options) {
         c->addrlen = p->ai_addrlen;
 
         if (connect(s, p->ai_addr, p->ai_addrlen) == -1) {
+            {
+                int dbg_errno = errno;
+                fflush(stdout); /* DBG: keep test output and debug lines in order */
+                fprintf(stderr, "DBG ConnectTcp: family=%s connect rc=-1 errno=%d (%s)\n",
+                        p->ai_family == AF_INET6 ? "AF_INET6" : "AF_INET", dbg_errno,
+                        strerror(dbg_errno));
+                errno = dbg_errno;
+            }
             if (errno == EINPROGRESS) {
                 if (blocking && valkeyContextWaitReady(c, timeout_msec) != VALKEY_OK) {
                     valkeyNetClose(c);
@@ -573,8 +619,12 @@ int valkeyContextConnectTcp(valkeyContext *c, const valkeyOptions *options) {
         /* TCP_NODELAY is set here for blocking connections only. For non-blocking,
          * it's deferred to valkeyAsyncHandleConnect() after connect completes,
          * since some systems reject setsockopt on in-progress sockets. */
-        if (blocking && valkeySetTcpNoDelay(c) != VALKEY_OK)
+        if (blocking && valkeySetTcpNoDelay(c) != VALKEY_OK) {
+            fflush(stdout); /* DBG: keep test output and debug lines in order */
+            fprintf(stderr, "DBG ConnectTcp: family=%s treated as connected, then %s\n",
+                    p->ai_family == AF_INET6 ? "AF_INET6" : "AF_INET", c->errstr);
             goto error;
+        }
         if (blocking && valkeySetBlocking(c, 1) != VALKEY_OK)
             goto error;
 

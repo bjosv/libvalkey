@@ -1126,6 +1126,7 @@ static void test_blocking_connection_errors(void) {
 
     test("Returns error when the port is not open: ");
     c = valkeyConnect((char *)"localhost", 1);
+    printf("[%d] c->errstrn=%s\n", c->err, c->errstr);
     test_cond(c->err == VALKEY_ERR_IO &&
               strcmp(c->errstr, "Connection refused") == 0);
     valkeyFree(c);
@@ -1136,6 +1137,7 @@ static void test_blocking_connection_errors(void) {
     opt.command_timeout = opt.connect_timeout = &tv;
     VALKEY_OPTIONS_SET_TCP(&opt, "localhost", 10337);
     c = valkeyConnectWithOptions(&opt);
+    printf("[%d] c->errstrn=%s\n", c->err, c->errstr);
 #ifdef __CYGWIN__
     /* Cygwin's socket layer will poll until timeout. */
     test_cond(c->err == VALKEY_ERR_IO &&
