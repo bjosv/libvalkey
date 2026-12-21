@@ -3123,6 +3123,27 @@ static void test_tls_handshake_timeout(struct config config) {
     alarm(old_alarm); /* Reset any alarm. */
 #endif
 }
+
+/* Test that initiating TLS on a context whose connect failed keeps the
+ * connect error instead of replacing it with a socket option error. */
+static void test_tls_init_after_failed_connect(struct config config) {
+    (void)config;
+    test("TLS init after a failed connect keeps the connect error: ");
+
+    struct timeval tv = {1, 0};
+    valkeyOptions opt = {0};
+    VALKEY_OPTIONS_SET_TCP(&opt, "localhost", 1); /* Nothing listens here. */
+    opt.connect_timeout = &tv;
+
+    valkeyContext *c = valkeyConnectWithOptions(&opt);
+    assert(c != NULL && c->err != 0);
+    char errstr[sizeof(c->errstr)];
+    memcpy(errstr, c->errstr, sizeof(errstr));
+
+    int rc = valkeyInitiateTLSWithContext(c, _tls_ctx);
+    test_cond(rc == VALKEY_ERR && strcmp(c->errstr, errstr) == 0);
+    valkeyFree(c);
+}
 #endif /* VALKEY_TEST_TLS */
 
 int main(int argc, char **argv) {
@@ -3294,6 +3315,7 @@ int main(int argc, char **argv) {
         test_invalid_timeout_errors(cfg);
         test_append_formatted_commands(cfg);
         test_tls_handshake_timeout(cfg);
+        test_tls_init_after_failed_connect(cfg);
         if (throughput)
             test_throughput(cfg);
 

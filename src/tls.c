@@ -378,7 +378,7 @@ static int valkeyTLSConnect(valkeyContext *c, SSL *ssl) {
 
     /* Apply connect_timeout to the TLS handshake. */
     if ((c->flags & VALKEY_BLOCK) && c->connect_timeout != NULL &&
-        c->funcs && c->funcs->set_timeout) {
+        c->fd != VALKEY_INVALID_FD && c->funcs && c->funcs->set_timeout) {
         c->funcs->set_timeout(c, *c->connect_timeout);
     }
 
@@ -386,7 +386,7 @@ static int valkeyTLSConnect(valkeyContext *c, SSL *ssl) {
 
     /* Restore the command_timeout. */
     if ((c->flags & VALKEY_BLOCK) && c->connect_timeout != NULL &&
-        c->funcs && c->funcs->set_timeout) {
+        c->fd != VALKEY_INVALID_FD && c->funcs && c->funcs->set_timeout) {
         if (c->command_timeout != NULL) {
             c->funcs->set_timeout(c, *c->command_timeout);
         } else {
