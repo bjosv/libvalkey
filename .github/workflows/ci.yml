@@ -325,6 +325,7 @@ jobs:
           ninja -v install
       - name: Run tests
         working-directory: build
+        timeout-minutes: 10 # DEBUG: a hanging handshake must not block the job
         run: .\tests\client_test.exe
 
   windows-cygwin:
@@ -347,6 +348,7 @@ jobs:
           make install
       - name: Run tests
         working-directory: build
+        timeout-minutes: 10 # DEBUG: a hanging handshake must not block the job
         run: .\tests\client_test.exe
 
   windows-mingw64:

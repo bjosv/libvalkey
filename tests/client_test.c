@@ -3111,6 +3111,8 @@ static void test_tls_handshake_timeout(struct config config) {
     assert(c != NULL && c->err == 0);
 
     int rc = valkeyInitiateTLSWithContext(c, _tls_ctx);
+    /* DEBUG: show the error and timing in CI logs. */
+    printf("[DEBUG rc=%d err=%d errstr=\"%s\"] ", rc, c->err, c->errstr);
 #ifndef _WIN32
     test_cond(rc == VALKEY_ERR && c->err == VALKEY_ERR_IO &&
               strcmp(c->errstr, "SSL_connect failed: Resource temporarily unavailable") == 0);
@@ -3122,6 +3124,21 @@ static void test_tls_handshake_timeout(struct config config) {
 #ifndef _WIN32
     alarm(old_alarm); /* Reset any alarm. */
 #endif
+}
+
+/* DEBUG: run the handshake timeout test in the TCP section too, so CI jobs
+ * that run client_test without TLS arguments (Windows, Cygwin) cover it. */
+static void debug_tls_handshake_timeout_tcp(struct config config) {
+    valkeyInitOpenSSL();
+    valkeyTLSOptions o = {0};
+    o.verify_mode = VALKEY_TLS_VERIFY_NONE;
+    valkeyTLSContextError e = VALKEY_TLS_CTX_NONE;
+    valkeyTLSContext *saved = _tls_ctx;
+    _tls_ctx = valkeyCreateTLSContextWithOptions(&o, &e);
+    assert(_tls_ctx != NULL);
+    test_tls_handshake_timeout(config);
+    valkeyFreeTLSContext(_tls_ctx);
+    _tls_ctx = saved;
 }
 #endif /* VALKEY_TEST_TLS */
 
@@ -3247,6 +3264,9 @@ int main(int argc, char **argv) {
     test_invalid_timeout_errors(cfg);
     test_append_formatted_commands(cfg);
     test_tcp_options(cfg);
+#ifdef VALKEY_TEST_TLS
+    debug_tls_handshake_timeout_tcp(cfg); /* DEBUG */
+#endif
     if (throughput)
         test_throughput(cfg);
 
