@@ -410,11 +410,12 @@ static int valkeyTLSConnect(valkeyContext *c, SSL *ssl) {
     }
 
     if (c->err == 0) {
-        if (rv == SSL_ERROR_SYSCALL)
+        if (rv == SSL_ERROR_SYSCALL || rv == SSL_ERROR_WANT_READ ||
+            rv == SSL_ERROR_WANT_WRITE)
             valkeySetErrorFromErrno(c, VALKEY_ERR_IO, "SSL_connect failed");
         else {
             unsigned long e = ERR_peek_last_error();
-            /* NULL when the error queue is empty, e.g. after a read timeout. */
+            /* NULL when OpenSSL has no reason string for the error. */
             const char *reason = ERR_reason_error_string(e);
             char err[512];
             snprintf(err, sizeof(err), "SSL_connect failed: %s",

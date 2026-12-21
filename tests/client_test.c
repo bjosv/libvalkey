@@ -3111,7 +3111,12 @@ static void test_tls_handshake_timeout(struct config config) {
     assert(c != NULL && c->err == 0);
 
     int rc = valkeyInitiateTLSWithContext(c, _tls_ctx);
+#ifndef _WIN32
+    test_cond(rc == VALKEY_ERR && c->err == VALKEY_ERR_IO &&
+              strcmp(c->errstr, "SSL_connect failed: Resource temporarily unavailable") == 0);
+#else
     test_cond(rc == VALKEY_ERR && c->err != 0);
+#endif
     valkeyFree(c);
 
 #ifndef _WIN32
