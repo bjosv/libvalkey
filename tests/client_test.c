@@ -3137,6 +3137,22 @@ static void debug_tls_handshake_timeout_tcp(struct config config) {
     _tls_ctx = valkeyCreateTLSContextWithOptions(&o, &e);
     assert(_tls_ctx != NULL);
     test_tls_handshake_timeout(config);
+
+    /* DEBUG: SSL_ERROR_SYSCALL path. Shut down the write side before the
+     * handshake so sending the ClientHello fails with a socket error. */
+    test("DEBUG SSL_ERROR_SYSCALL error message: ");
+    valkeyContext *c = valkeyConnect(config.tcp.host, config.tcp.port);
+    assert(c != NULL && c->err == 0);
+#ifdef _WIN32
+    int sr = shutdown(c->fd, SD_SEND);
+#else
+    int sr = shutdown(c->fd, SHUT_WR);
+#endif
+    int rc = valkeyInitiateTLSWithContext(c, _tls_ctx);
+    printf("[DEBUG shutdown=%d rc=%d err=%d errstr=\"%s\"] ", sr, rc, c->err, c->errstr);
+    test_cond(rc == VALKEY_ERR && c->err != 0);
+    valkeyFree(c);
+
     valkeyFreeTLSContext(_tls_ctx);
     _tls_ctx = saved;
 }
